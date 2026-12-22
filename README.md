@@ -1,6 +1,8 @@
-# be7000-mihomo-builder
+# be7000-concord-builder
 
 Automated GitHub Actions builder producing size-optimized `aarch64` (`linux-arm64` / `musl` / OpenSSL 1.1.1) packages tailored for **Xiaomi BE7000** stock firmware (`/data` compressed storage + `/tmp` RAM runtime).
+
+> **Note:** The previous `mihomo` (Go slim build without `with_gvisor`) workflow is preserved on the [`mihomo`](../../tree/mihomo) branch.
 
 ## Published Artifacts (`latest` Release)
 

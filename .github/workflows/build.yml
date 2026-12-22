@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check upstream versions against latest release
         id: check
@@ -109,9 +109,10 @@ jobs:
 
       - name: Setup Go (for slim mihomo)
         if: steps.check.outputs.build_mihomo == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "stable"
+          cache: false
 
       - name: Build slim mihomo (linux-arm64, without gvisor)
         if: steps.check.outputs.build_mihomo == 'true'
@@ -150,7 +151,7 @@ jobs:
 
       - name: Set up QEMU (for Alpine 3.16 aarch64 native build)
         if: steps.check.outputs.build_bemfa == 'true' || steps.check.outputs.build_dbclient == 'true'
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
 

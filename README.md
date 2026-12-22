@@ -1,0 +1,19 @@
+# be7000-mihomo-builder
+
+Automated GitHub Actions builder producing size-optimized `aarch64` (`linux-arm64` / `musl` / OpenSSL 1.1.1) packages tailored for **Xiaomi BE7000** stock firmware (`/data` compressed storage + `/tmp` RAM runtime).
+
+## Published Artifacts (`latest` Release)
+
+| Artifact | Source | Notes |
+| --- | --- | --- |
+| `mihomo.xz` | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) | Latest stable tag, built **without** `with_gvisor` (~11 MB `xz -9e`) |
+| `zashboard.tar.xz` | [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard) | Latest `dist-no-fonts.zip` repackaged as `.tar.xz` (~2.5 MB) |
+| `bemfa-wol` | [ca-lun/openwrt-bemfa-wol](https://github.com/ca-lun/openwrt-bemfa-wol) | `aarch64-linux-musl` dynamically linked against OpenSSL 1.1.1 (~42 KB) |
+| `dbclient.xz` | Dropbear `2025.87` | Static `aarch64-linux-musl` SSH client with `ed25519` + `BatchMode` (~134 KB) |
+| `versions.json` | CI metadata | Tracks upstream tags/commits for incremental rebuilds & router diffing |
+| `SHA256SUMS` | CI metadata | SHA-256 checksums for all artifacts |
+
+## Schedule & Manual Trigger
+
+- **Automatic**: Runs daily at `20:00 UTC` (`04:00 CST`), rebuilding only components whose upstream version/commit changed.
+- **Manual**: Trigger via **Actions → Build BE7000 Packages → Run workflow** (with optional per-component force rebuild flags).

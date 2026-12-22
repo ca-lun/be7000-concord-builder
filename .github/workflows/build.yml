@@ -5,8 +5,8 @@ on:
     - cron: "0 20 * * *" # Daily 04:00 CST (UTC+8)
   workflow_dispatch:
     inputs:
-      force_mihomo:
-        description: "Force rebuild mihomo.xz"
+      force_concord:
+        description: "Force repackage concord.xz"
         type: boolean
         default: false
       force_zashboard:
@@ -54,7 +54,7 @@ jobs:
           [ -f prev/versions.json ] || echo '{}' > prev/versions.json
           [ -f prev/SHA256SUMS ] || : > prev/SHA256SUMS
 
-          PREV_MIHOMO=$(jq -r '.mihomo // ""' prev/versions.json)
+          PREV_CONCORD=$(jq -r '.concord // ""' prev/versions.json)
           PREV_ZASH=$(jq -r '.zashboard // ""' prev/versions.json)
           PREV_BEMFA=$(jq -r '.bemfa_wol // ""' prev/versions.json)
           PREV_DB=$(jq -r '.dbclient // ""' prev/versions.json)
@@ -62,18 +62,18 @@ jobs:
           API_HDR=(-H "Accept: application/vnd.github+json")
           [ -n "${GH_TOKEN:-}" ] && API_HDR+=(-H "Authorization: Bearer ${GH_TOKEN}")
 
-          NEW_MIHOMO=$(curl -fsSL "${API_HDR[@]}" "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest" | jq -r '.tag_name')
+          NEW_CONCORD=$(curl -fsSL "${API_HDR[@]}" "https://api.github.com/repos/concord-net/concord/releases/latest" | jq -r '.tag_name')
           NEW_ZASH=$(curl -fsSL "${API_HDR[@]}" "https://api.github.com/repos/Zephyruso/zashboard/releases/latest" | jq -r '.tag_name')
           NEW_BEMFA=$(curl -fsSL "${API_HDR[@]}" "https://api.github.com/repos/ca-lun/openwrt-bemfa-wol/commits/HEAD" | jq -r '.sha[0:12]')
           NEW_DB="${DBCLIENT_VER}"
 
-          BUILD_MIHOMO="false"
+          BUILD_CONCORD="false"
           BUILD_ZASH="false"
           BUILD_BEMFA="false"
           BUILD_DB="false"
 
-          if [ "$NEW_MIHOMO" != "$PREV_MIHOMO" ] || [ "${{ inputs.force_mihomo }}" = "true" ]; then
-            BUILD_MIHOMO="true"
+          if [ "$NEW_CONCORD" != "$PREV_CONCORD" ] || [ "${{ inputs.force_concord }}" = "true" ]; then
+            BUILD_CONCORD="true"
           fi
           if [ "$NEW_ZASH" != "$PREV_ZASH" ] || [ "${{ inputs.force_zashboard }}" = "true" ]; then
             BUILD_ZASH="true"
@@ -86,51 +86,60 @@ jobs:
           fi
 
           ANY_BUILD="false"
-          if [ "$BUILD_MIHOMO" = "true" ] || [ "$BUILD_ZASH" = "true" ] || [ "$BUILD_BEMFA" = "true" ] || [ "$BUILD_DB" = "true" ]; then
+          if [ "$BUILD_CONCORD" = "true" ] || [ "$BUILD_ZASH" = "true" ] || [ "$BUILD_BEMFA" = "true" ] || [ "$BUILD_DB" = "true" ]; then
             ANY_BUILD="true"
           fi
 
-          echo "mihomo:    prev=${PREV_MIHOMO:-none} -> new=${NEW_MIHOMO} (build=${BUILD_MIHOMO})"
+          echo "concord:   prev=${PREV_CONCORD:-none} -> new=${NEW_CONCORD} (build=${BUILD_CONCORD})"
           echo "zashboard: prev=${PREV_ZASH:-none} -> new=${NEW_ZASH} (build=${BUILD_ZASH})"
           echo "bemfa_wol: prev=${PREV_BEMFA:-none} -> new=${NEW_BEMFA} (build=${BUILD_BEMFA})"
           echo "dbclient:  prev=${PREV_DB:-none} -> new=${NEW_DB} (build=${BUILD_DB})"
 
           {
-            echo "mihomo_ver=${NEW_MIHOMO}"
+            echo "concord_ver=${NEW_CONCORD}"
             echo "zash_ver=${NEW_ZASH}"
             echo "bemfa_ver=${NEW_BEMFA}"
             echo "db_ver=${NEW_DB}"
-            echo "build_mihomo=${BUILD_MIHOMO}"
+            echo "build_concord=${BUILD_CONCORD}"
             echo "build_zashboard=${BUILD_ZASH}"
             echo "build_bemfa=${BUILD_BEMFA}"
             echo "build_dbclient=${BUILD_DB}"
             echo "any_build=${ANY_BUILD}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Setup Go (for slim mihomo)
-        if: steps.check.outputs.build_mihomo == 'true'
-        uses: actions/setup-go@v7
-        with:
-          go-version: "stable"
-          cache: false
-
-      - name: Build slim mihomo (linux-arm64, without gvisor)
-        if: steps.check.outputs.build_mihomo == 'true'
+      - name: Package concord (aarch64-unknown-linux-musl)
+        if: steps.check.outputs.build_concord == 'true'
         env:
-          MIHOMO_VER: ${{ steps.check.outputs.mihomo_ver }}
+          GH_TOKEN: ${{ github.token }}
+          CONCORD_VER: ${{ steps.check.outputs.concord_ver }}
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "${MIHOMO_VER}" https://github.com/MetaCubeX/mihomo.git mihomo-src
-          cd mihomo-src
-          BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
-            -ldflags "-X \"github.com/metacubex/mihomo/constant.Version=${MIHOMO_VER}\" -X \"github.com/metacubex/mihomo/constant.BuildTime=${BUILD_TIME}\" -s -w -buildid=" \
-            -o ../dist/mihomo .
+          rm -rf concord_tmp && mkdir -p concord_tmp
+          cd concord_tmp
+
+          API_HDR=(-H "Accept: application/vnd.github+json")
+          [ -n "${GH_TOKEN:-}" ] && API_HDR+=(-H "Authorization: Bearer ${GH_TOKEN}")
+
+          REL_JSON=$(curl -fsSL "${API_HDR[@]}" "https://api.github.com/repos/concord-net/concord/releases/tags/${CONCORD_VER}")
+          ASSET_NAME=$(echo "$REL_JSON" | jq -r '.assets[] | select(.name | test("^concord-.*-aarch64-unknown-linux-musl$")) | .name' | head -n 1)
+          ASSET_URL=$(echo "$REL_JSON" | jq -r --arg n "$ASSET_NAME" '.assets[] | select(.name == $n) | .browser_download_url')
+          SUMS_URL=$(echo "$REL_JSON" | jq -r '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url')
+
+          if [ -z "$ASSET_NAME" ] || [ "$ASSET_NAME" = "null" ] || [ -z "$ASSET_URL" ] || [ -z "$SUMS_URL" ]; then
+            echo "ERROR: Could not locate aarch64-unknown-linux-musl binary or SHA256SUMS for ${CONCORD_VER}"
+            exit 1
+          fi
+
+          echo "Downloading ${ASSET_NAME}..."
+          curl -fsSL "$ASSET_URL" -o "$ASSET_NAME"
+          curl -fsSL "$SUMS_URL" -o SHA256SUMS
+
+          awk -v f="$ASSET_NAME" '$2 == f { print $1 "  " f; found=1 } END { if (!found) exit 1 }' SHA256SUMS | sha256sum -c -
+          ls -lh "$ASSET_NAME"
+          xz -9e -T0 -c "$ASSET_NAME" > ../dist/concord.xz
           cd ..
-          ls -lh dist/mihomo
-          xz -9e -T0 -c dist/mihomo > dist/mihomo.xz
-          rm -f dist/mihomo
-          ls -lh dist/mihomo.xz
+          rm -rf concord_tmp
+          ls -lh dist/concord.xz
 
       - name: Package zashboard (dist-no-fonts)
         if: steps.check.outputs.build_zashboard == 'true'
@@ -206,7 +215,7 @@ jobs:
       - name: Generate versions.json & merged SHA256SUMS
         if: steps.check.outputs.any_build == 'true'
         env:
-          MIHOMO_VER: ${{ steps.check.outputs.mihomo_ver }}
+          CONCORD_VER: ${{ steps.check.outputs.concord_ver }}
           ZASH_VER: ${{ steps.check.outputs.zash_ver }}
           BEMFA_VER: ${{ steps.check.outputs.bemfa_ver }}
           DB_VER: ${{ steps.check.outputs.db_ver }}
@@ -214,17 +223,17 @@ jobs:
           set -euo pipefail
           UPDATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           jq -n \
-            --arg mihomo "$MIHOMO_VER" \
+            --arg concord "$CONCORD_VER" \
             --arg zashboard "$ZASH_VER" \
             --arg bemfa_wol "$BEMFA_VER" \
             --arg dbclient "$DB_VER" \
             --arg updated_at "$UPDATED_AT" \
-            '{mihomo: $mihomo, zashboard: $zashboard, bemfa_wol: $bemfa_wol, dbclient: $dbclient, updated_at: $updated_at}' \
+            '{concord: $concord, zashboard: $zashboard, bemfa_wol: $bemfa_wol, dbclient: $dbclient, updated_at: $updated_at}' \
             > dist/versions.json
 
-          # Merge SHA256SUMS: keep entries for unchanged assets, replace newly built ones
-          cp prev/SHA256SUMS dist/SHA256SUMS.tmp
-          for f in mihomo.xz zashboard.tar.xz bemfa-wol dbclient.xz; do
+          # Merge SHA256SUMS: drop deprecated mihomo.xz, keep unchanged assets, replace newly built ones
+          grep -v "  mihomo\.xz$" prev/SHA256SUMS > dist/SHA256SUMS.tmp || true
+          for f in concord.xz zashboard.tar.xz bemfa-wol dbclient.xz; do
             if [ -f "dist/$f" ]; then
               grep -v "  $f\$" dist/SHA256SUMS.tmp > dist/SHA256SUMS.new || true
               mv dist/SHA256SUMS.new dist/SHA256SUMS.tmp
@@ -243,7 +252,7 @@ jobs:
         if: steps.check.outputs.any_build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          MIHOMO_VER: ${{ steps.check.outputs.mihomo_ver }}
+          CONCORD_VER: ${{ steps.check.outputs.concord_ver }}
           ZASH_VER: ${{ steps.check.outputs.zash_ver }}
           BEMFA_VER: ${{ steps.check.outputs.bemfa_ver }}
           DB_VER: ${{ steps.check.outputs.db_ver }}
@@ -254,7 +263,7 @@ jobs:
 
           | Component | Version |
           | --- | --- |
-          | mihomo (slim, no gvisor) | \`${MIHOMO_VER}\` |
+          | concord (Rust proxy core, aarch64-musl) | \`${CONCORD_VER}\` |
           | zashboard (no-fonts) | \`${ZASH_VER}\` |
           | bemfa-wol | \`${BEMFA_VER}\` |
           | dbclient (static) | \`${DB_VER}\` |
@@ -274,7 +283,8 @@ jobs:
           fi
 
           UPLOAD_FILES=(dist/versions.json dist/SHA256SUMS)
-          for f in mihomo.xz zashboard.tar.xz bemfa-wol dbclient.xz; do
+          for f in concord.xz zashboard.tar.xz bemfa-wol dbclient.xz; do
             [ -f "dist/$f" ] && UPLOAD_FILES+=("dist/$f")
           done
           gh release upload latest --clobber "${UPLOAD_FILES[@]}"
+          gh release delete-asset latest mihomo.xz -y 2>/dev/null || true
